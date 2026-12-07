@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createProject, deleteProject, getProject, listProjects, saveProject } from './api.ts';
 import { Gantt } from './Gantt.tsx';
-import { chainOf, dayLabel, todayIso, type Project, type ProjectSummary, type Task } from './plan.ts';
+import { chainOf, dayLabel, STATUS_LABEL, todayIso, type Project, type ProjectSummary, type Status, type Task } from './plan.ts';
 import { ProjectList } from './ProjectList.tsx';
 import { TaskEditor } from './TaskEditor.tsx';
 
@@ -22,10 +22,11 @@ export function App() {
   const [editing, setEditing] = useState<Task | 'new' | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [sureDelete, setSureDelete] = useState(false);
+  const [toast, setToast] = useState('');
   const [showArrows, setShowArrows] = useState(() => localStorage.getItem(ARROWS_KEY) === '1');
 
   const fail = (what: string) => (e: Error) => setError(`${what}: ${e.message}`);
-  const refreshList = useCallback(() => listProjects().then(setProjects).catch(fail('Projekte konnten nicht geladen werden')), []);
+  const refreshList = useCallback(() => listProjects().then(setProjects).catch(fail('Could not load projects')), []);
 
   useEffect(() => {
     refreshList();
@@ -43,7 +44,7 @@ export function App() {
     setFocus(null);
     setRenaming(null);
     setSureDelete(false);
-    if (id) getProject(id).then(setProject).catch(fail('Projekt konnte nicht geladen werden'));
+    if (id) getProject(id).then(setProject).catch(fail('Could not load project'));
   }, [id]);
 
   useEffect(() => {
@@ -55,6 +56,20 @@ export function App() {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [editing]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 2200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  function setStatus(task: Task, status: Status) {
+    if (!project || task.status === status) return;
+    store({ ...project, tasks: project.tasks.map((t) => (t.id === task.id ? { ...t, status } : t)) }).then(
+      () => setToast(`${task.title} → ${STATUS_LABEL[status]}`),
+      fail('Could not change the status'),
+    );
+  }
 
   async function store(next: Project) {
     setError('');
@@ -73,7 +88,7 @@ export function App() {
     try {
       await deleteProject(id);
     } catch (e) {
-      return fail('Löschen ging nicht')(e as Error);
+      return fail('Could not delete')(e as Error);
     }
     location.hash = '';
     await refreshList();
@@ -97,25 +112,25 @@ export function App() {
               className="rename"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (project && renaming.trim()) store({ ...project, name: renaming.trim() }).then(() => setRenaming(null), fail('Umbenennen ging nicht'));
+                if (project && renaming.trim()) store({ ...project, name: renaming.trim() }).then(() => setRenaming(null), fail('Could not rename'));
               }}
             >
-              <input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} aria-label="Projektname" />
-              <button type="submit">Speichern</button>
-              <button type="button" onClick={() => setRenaming(null)}>Abbrechen</button>
+              <input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} aria-label="Project name" />
+              <button type="submit">Save</button>
+              <button type="button" onClick={() => setRenaming(null)}>Cancel</button>
             </form>
           ) : (
             <h1>{project?.name ?? (projects?.length === 0 ? 'Roadmapper' : ' ')}</h1>
           )}
           <p>
-            {project ? <><b>{done} von {tasks.length}</b> Aufgaben erledigt</> : projects?.length === 0 ? 'Leg links dein erstes Projekt an.' : 'Lade Projekt …'}
-            {next && <> · nächster Meilenstein: <b>{next.title}</b> am {dayLabel(next.start)}</>}
+            {project ? <><b>{done} of {tasks.length}</b> tasks done</> : projects?.length === 0 ? 'Create your first project on the left.' : 'Loading project …'}
+            {next && <> · next milestone: <b>{next.title}</b> on {dayLabel(next.start)}</>}
           </p>
-          {project && renaming === null && (
+          {project && (
             <div className="tools">
-              <button type="button" onClick={() => setRenaming(project.name)}>Umbenennen</button>
-              <button type="button" onClick={removeProject} onBlur={() => setSureDelete(false)}>
-                {sureDelete ? 'Wirklich löschen? Die Datei ist dann weg.' : 'Projekt löschen'}
+              <button type="button" disabled={renaming !== null} onClick={() => setRenaming(project.name)}>Rename</button>
+              <button type="button" disabled={renaming !== null} onClick={removeProject} onBlur={() => setSureDelete(false)}>
+                {sureDelete ? 'Really delete? The file will be gone.' : 'Delete project'}
               </button>
             </div>
           )}
@@ -125,36 +140,37 @@ export function App() {
           {project && (
             <>
               <div className="bar">
-                <button className="pri" type="button" onClick={() => setEditing('new')}>+ Aufgabe</button>
+                <button className="pri" type="button" onClick={() => setEditing('new')}>Add task<svg className="ico plus" viewBox="1.2 1.2 9.6 9.6" aria-hidden="true"><path d="M6 2v8M2 6h8" /></svg></button>
                 <label className="tog">
                   <input
                     type="checkbox"
                     checked={showArrows}
+                    disabled={!!ft}
                     onChange={(e) => {
                       setShowArrows(e.target.checked);
                       localStorage.setItem(ARROWS_KEY, e.target.checked ? '1' : '0');
                     }}
                   />
-                  Abhängigkeiten zeigen
+                  Show dependencies
                 </label>
                 <div className="legend">
-                  <span><i style={{ background: 'var(--bar)' }} />offen</span>
-                  <span><i style={{ background: 'linear-gradient(90deg,var(--acc) 50%,var(--acc2) 50%)' }} />läuft</span>
-                  <span><i style={{ background: 'var(--acc)' }} />erledigt</span>
+                  <span><i style={{ background: 'var(--bar)' }} />open</span>
+                  <span><i style={{ background: 'linear-gradient(90deg,var(--acc) 50%,var(--acc2) 50%)' }} />in progress</span>
+                  <span><i style={{ background: 'var(--acc)' }} />done</span>
                 </div>
               </div>
               <p className="hint">
                 {ft ? (
-                  <>„{ft.title}“ wartet auf <b>{chain.length}</b> {chain.length === 1 ? 'Aufgabe' : 'Aufgaben'}, davon <b>{openInChain}</b> nicht erledigt. Klick auf dieselbe Zeile hebt das wieder auf.</>
+                  <>“{ft.title}” waits on <b>{chain.length}</b> {chain.length === 1 ? 'task' : 'tasks'}, <b>{openInChain}</b> of them not done. Click the row again to clear.</>
                 ) : (
-                  'Klick auf eine Zeile zeigt alles, was vorher fertig sein muss. Doppelklick oder der Stift am Zeilenende öffnet die Aufgabe.'
+                  'Click a row to see everything that must finish first. The circle at the row end, or a right click, sets the status; double-click or the pencil edits the task.'
                 )}
               </p>
               <div className="card">
                 {tasks.length ? (
-                  <Gantt tasks={tasks} showArrows={showArrows} focus={focus} onFocus={setFocus} onEdit={setEditing} />
+                  <Gantt tasks={tasks} showArrows={showArrows} focus={focus} onFocus={setFocus} onEdit={setEditing} onStatus={setStatus} />
                 ) : (
-                  <div className="msg">Noch keine Aufgaben. Leg mit „+ Aufgabe“ die erste an.</div>
+                  <div className="msg">No tasks yet. Add the first one with “Add task”.</div>
                 )}
               </div>
             </>
@@ -178,6 +194,7 @@ export function App() {
           }}
         />
       )}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

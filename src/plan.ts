@@ -27,15 +27,15 @@ export type Project = { name: string; tasks: Task[] };
 
 export type ProjectSummary = { id: string; name: string; taskCount: number };
 
-export const STATUS_LABEL: Record<Status, string> = { open: 'offen', running: 'läuft', done: 'erledigt' };
+export const STATUS_LABEL: Record<Status, string> = { open: 'open', running: 'in progress', done: 'done' };
 
-const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export const dayNum = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5;
 
 export const isoOf = (n: number) => new Date(n * 864e5).toISOString().slice(0, 10);
 
-export const dayLabel = (iso: string) => `${+iso.slice(8, 10)}. ${MONTHS[+iso.slice(5, 7) - 1]}`;
+export const dayLabel = (iso: string) => `${MONTHS[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}`;
 
 export function todayIso(now = new Date()) {
   const pad = (n: number) => String(n).padStart(2, '0');

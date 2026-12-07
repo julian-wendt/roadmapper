@@ -18,9 +18,10 @@ npm run dev        # http://127.0.0.1:5180
 - Left: your projects. Type a name under the list to add one.
 - Click a row: everything that task waits on lights up, the rest fades.
   Click it again or press Escape to clear.
-- Click a track title to fold it. "‹ Heute ›" scrolls the days.
+- Click a track title to fold it. "‹ Today ›" scrolls the days.
+- Circle at the row end, or a right click on a row or bar: set the status.
 - Pencil at the row end, or a double click: edit the task (dates, status, owner, what it waits on).
-- "Abhängigkeiten zeigen" draws all arrows; the choice is kept in the browser.
+- "Show dependencies" draws all arrows; the choice is kept in the browser.
 
 ## A project file
 
