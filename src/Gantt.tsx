@@ -1,19 +1,23 @@
 /**
- * The Gantt chart: one row per task, grouped by track, weeks along the top and
- * a line for today. A click on a row highlights everything that task waits on
- * (its chain) and dims the rest; the pencil at the row start opens the editor.
- * Arrows between dependent tasks show when `showArrows` is on, and always
- * inside a highlighted chain.
+ * The Gantt chart: a list on the left (tracks you can fold, tasks, owners) and
+ * a day grid on the right that scrolls sideways and opens at today. A click on
+ * a row highlights everything that task waits on (its chain) and dims the rest;
+ * the pencil at the row end, or a double click, opens the editor. Arrows show
+ * when `showArrows` is on, and always inside a highlighted chain.
+ *
+ * Example: with "Go live" focused, "Write copy" and "Banner
+ * bauen" stay bright, every other row fades, and two lines run from the ends
+ * of their bars to the release diamond.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chainOf, dayLabel, dayNum, isoOf, ordered, STATUS_LABEL, todayIso, type Task } from './plan.ts';
 
+const DAY = 28;
+const HEAD = 52;
+const GROUP = 40;
 const ROW = 34;
-const HEAD = 36;
-const AXIS = 44;
-const RIGHT = 24;
-
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const FOLD_KEY = 'roadmapper.folded';
 
 type Props = {
   tasks: Task[];
@@ -23,145 +27,207 @@ type Props = {
   onEdit: (task: Task) => void;
 };
 
+type Group = { track: string; y: number; tasks: Task[] };
+type Spot = { y: number; s: number; e: number };
+
+function readFolded(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function link(a: Spot, b: Spot) {
+  const ex = a.e + 2;
+  const sx = b.s - 3;
+  if (a.y === b.y) return `M${ex} ${a.y}H${sx}`;
+  const dir = b.y > a.y ? 1 : -1;
+  if (sx - ex >= 14) {
+    const mx = sx - 8;
+    return `M${ex} ${a.y}H${mx - 5}Q${mx} ${a.y} ${mx} ${a.y + dir * 5}V${b.y - dir * 5}Q${mx} ${b.y} ${mx + 5} ${b.y}H${sx}`;
+  }
+  const my = b.y - dir * (ROW / 2);
+  return `M${ex} ${a.y}h6V${my}H${sx - 8}V${b.y}H${sx}`;
+}
+
 export function Gantt({ tasks, showArrows, focus, onFocus, onEdit }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const [boxWidth, setBoxWidth] = useState(900);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setBoxWidth(el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const [folded, setFolded] = useState(readFolded);
 
-  const today = todayIso();
+  const today = dayNum(todayIso());
   const list = ordered(tasks);
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const narrow = boxWidth < 600;
-  const L = narrow ? 150 : 250;
-  let lo = Math.min(...list.map((t) => dayNum(t.start)), dayNum(today));
-  lo -= (lo + 3) % 7;
-  const hi = Math.max(...list.map((t) => dayNum(t.end)), dayNum(today)) + 7;
-  const W = Math.max(boxWidth, L + RIGHT + (hi - lo) * 7);
-  const X = (n: number) => L + ((n - lo) / (hi - lo)) * (W - L - RIGHT);
+  const lo = Math.min(...list.map((t) => dayNum(t.start)), today) - 3;
+  const hi = Math.max(...list.map((t) => dayNum(t.end)), today) + 10;
+  const X = (n: number) => (n - lo) * DAY;
+  const W = X(hi);
 
-  const rows: { task: Task; y: number; s: number; e: number }[] = [];
-  const heads: { track: string; y: number }[] = [];
-  let y = AXIS;
-  for (const task of list) {
-    if (task.track !== rows.at(-1)?.task.track) {
-      y += 8;
-      heads.push({ track: task.track, y: y + HEAD - 12 });
-      y += HEAD;
+  useEffect(() => {
+    box.current?.scrollTo({ left: X(today) - 3 * DAY });
+  }, [lo]);
+
+  const scrollBy = (days: number) => box.current?.scrollBy({ left: days * DAY, behavior: 'smooth' });
+  const toToday = () => box.current?.scrollTo({ left: X(today) - 3 * DAY, behavior: 'smooth' });
+
+  function toggle(track: string) {
+    const next = new Set(folded);
+    if (!next.delete(track)) next.add(track);
+    setFolded(next);
+    try {
+      localStorage.setItem(FOLD_KEY, JSON.stringify([...next]));
+    } catch {
+      // blocked storage only means the folding is forgotten on reload
     }
-    rows.push({ task, y: y + ROW / 2, s: X(dayNum(task.start)), e: X(dayNum(task.end) + (task.milestone ? 0 : 1)) });
+  }
+
+  const groups: Group[] = [];
+  const rows: { task: Task; y: number }[] = [];
+  const pos = new Map<string, Spot>();
+  let y = HEAD;
+  for (const task of list) {
+    if (task.track !== groups.at(-1)?.track) {
+      groups.push({ track: task.track, y, tasks: [] });
+      y += GROUP;
+    }
+    groups.at(-1)!.tasks.push(task);
+    if (folded.has(task.track)) continue;
+    const s = X(dayNum(task.start));
+    pos.set(task.id, task.milestone
+      ? { y: y + ROW / 2, s: s + DAY / 2 - 8, e: s + DAY / 2 + 8 }
+      : { y: y + ROW / 2, s: s + 3, e: X(dayNum(task.end) + 1) - 3 });
+    rows.push({ task, y });
     y += ROW;
   }
-  const H = y + 16;
-  const pos = new Map(rows.map((r) => [r.task.id, r]));
+  const H = y + 10;
 
-  const chain = focus && byId.has(focus) ? chainOf(tasks, focus) : null;
-  const inChain = (id: string) => !!chain && (chain.has(id) || id === focus);
+  const chain = focus && pos.has(focus) ? chainOf(tasks, focus) : null;
+  const inChain = (id: string) => !chain || chain.has(id) || id === focus;
 
-  const weeks: number[] = [];
-  for (let n = lo; n <= hi; n += 7) weeks.push(n);
-  const pxWeek = ((W - L - RIGHT) / (hi - lo)) * 7;
-
-  const arrows: string[] = [];
+  const arrows: { d: string; x: number; y: number }[] = [];
   if (showArrows || chain) {
     for (const t of list) {
-      for (const d of t.deps) {
-        const a = pos.get(d);
-        const b = pos.get(t.id);
-        if (!a || !b) continue;
-        if (chain && !(chain.has(d) && inChain(t.id))) continue;
-        const sx = b.s - (t.milestone ? 10 : 2);
-        const ex = a.e + (a.task.milestone ? 9 : 0);
-        arrows.push(
-          sx - ex >= 16
-            ? `M${ex} ${a.y}H${ex + 8}V${b.y}H${sx}`
-            : `M${ex} ${a.y}h8V${b.y - (b.y > a.y ? 14 : -14)}H${sx - 12}V${b.y}H${sx}`,
-        );
+      const b = pos.get(t.id);
+      for (const dep of t.deps) {
+        const a = pos.get(dep);
+        if (!a || !b || (chain && !(chain.has(dep) && inChain(t.id)))) continue;
+        arrows.push({ d: link(a, b), x: a.e + 2, y: a.y });
       }
     }
   }
 
-  const tx = X(dayNum(today));
+  const days: number[] = [];
+  for (let n = lo; n < hi; n++) days.push(n);
+  const tip = (t: Task) =>
+    `${t.title}: ${t.milestone ? dayLabel(t.start) : `${dayLabel(t.start)} bis ${dayLabel(t.end)}`} · ${t.owner || 'ohne Verantwortliche'} · ${STATUS_LABEL[t.status]}`;
+  const pick = (id: string) => onFocus(focus === id ? null : id);
 
   return (
-    <div className="scroll" ref={box}>
-      <svg
-        className="chart"
-        width={W}
-        height={H + 6}
-        viewBox={`0 0 ${W} ${H + 6}`}
-        onClick={(e) => {
-          if (!(e.target as Element).closest('.hit')) onFocus(null);
-        }}
-      >
-        <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M0 0L10 5L0 10z" fill="var(--ink2)" />
-          </marker>
-        </defs>
-        {weeks.map((n, i) => (
-          <g key={n}>
-            <line x1={X(n)} x2={X(n)} y1={AXIS - 6} y2={H - 8} stroke="var(--soft)" />
-            {(pxWeek >= 52 || i % 2 === 0) && (
-              <text x={X(n) + 4} y={AXIS - 14} fontSize="11" fill="var(--muted)">{dayLabel(isoOf(n))}</text>
-            )}
-          </g>
-        ))}
-        <line x1={L} x2={W - RIGHT} y1={AXIS - 6} y2={AXIS - 6} stroke="var(--div)" />
-        {heads.map((h) => (
-          <text key={h.track} x="16" y={h.y} fontSize="13" fontWeight="600" fill="var(--ink)">{h.track}</text>
-        ))}
-        {rows.map(({ task: t, y: ry, s, e }) => {
-          const on = inChain(t.id);
-          const fill = `var(--${t.status})`;
-          const when = t.milestone ? dayLabel(t.start) : `${dayLabel(t.start)} bis ${dayLabel(t.end)}`;
-          return (
-            <g
-              key={t.id}
-              className={on ? 'hit on' : 'hit'}
-              opacity={chain && !on ? 0.25 : 1}
-              onClick={() => onFocus(focus === t.id ? null : t.id)}
-            >
-              <title>{`${t.title}: ${when} · ${t.owner || 'ohne Verantwortliche'} · ${STATUS_LABEL[t.status]}`}</title>
-              <rect className="bg" x="0" y={ry - ROW / 2} width={W} height={ROW} fill={t.id === focus ? 'var(--hl2)' : on ? 'var(--hl)' : 'transparent'} />
-              <g
-                className="edit"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onEdit(t);
-                }}
+    <div className="gantt">
+      <div className="list">
+        <div className="nav" style={{ height: HEAD }}>
+          <button type="button" aria-label="Eine Woche zurück" onClick={() => scrollBy(-7)}>‹</button>
+          <button type="button" onClick={toToday}>Heute</button>
+          <button type="button" aria-label="Eine Woche vor" onClick={() => scrollBy(7)}>›</button>
+        </div>
+        {groups.map((g) => (
+          <div key={g.track}>
+            <button type="button" className="grp" style={{ height: GROUP }} aria-expanded={!folded.has(g.track)} onClick={() => toggle(g.track)}>
+              <span className="ti">{g.track}</span>
+              <span className="n">{g.tasks.length}</span>
+              <svg className="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" /></svg>
+            </button>
+            {!folded.has(g.track) && g.tasks.map((t) => (
+              <div
+                key={t.id}
+                className={`task${t.id === focus ? ' sel' : ''}${inChain(t.id) ? '' : ' dim'}${t.status === 'done' ? ' done' : ''}`}
+                style={{ height: ROW }}
+                title={tip(t)}
+                onClick={() => pick(t.id)}
+                onDoubleClick={() => onEdit(t)}
               >
-                <rect x="0" y={ry - ROW / 2} width="28" height={ROW} fill="transparent" />
-                <path d={`M9 ${ry + 6}l1 -4l7 -7l3 3l-7 7z`} fill="none" stroke="var(--muted)" strokeWidth="1.4" strokeLinejoin="round" />
-              </g>
-              <text x="32" y={ry + 4} fontSize="13" fill="var(--ink)" opacity={t.status === 'done' ? 0.6 : 1}>
-                {clip(t.title, narrow ? 15 : 26)}
-              </text>
-              <text x={L - 12} y={ry + 4} fontSize="11" textAnchor="end" fill="var(--muted)">
-                {clip(t.owner, narrow ? 6 : 12)}
-              </text>
-              {t.milestone ? (
-                <>
-                  <path d={`M${s} ${ry - 9}l9 9l-9 9l-9 -9z`} fill={fill} />
-                  <text x={s + 14} y={ry + 4} fontSize="12" fontWeight="600" fill="var(--ink)">{dayLabel(t.start)}</text>
-                </>
-              ) : (
-                <rect x={s} y={ry - 8} width={Math.max(6, e - s)} height="16" rx="3" fill={fill} />
-              )}
-            </g>
-          );
-        })}
-        <line x1={tx} x2={tx} y1={AXIS - 6} y2={H - 8} stroke="var(--today)" strokeWidth="1.5" />
-        <text x={tx + 4} y={H - 2} fontSize="11" fontWeight="600" fill="var(--today)">heute</text>
-        {arrows.map((d) => (
-          <path key={d} d={d} fill="none" stroke="var(--ink2)" strokeWidth="1.25" markerEnd="url(#arr)" />
+                <span className="ti">{t.title}</span>
+                <span className="who">{t.owner}</span>
+                <button
+                  type="button"
+                  className="pen"
+                  aria-label={`${t.title} bearbeiten`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEdit(t);
+                  }}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.8-3.2L10.6 3a1.4 1.4 0 012 2l-6.8 6.8z" /></svg>
+                </button>
+              </div>
+            ))}
+          </div>
         ))}
-      </svg>
+      </div>
+      <div className="scroll" ref={box}>
+        <svg
+          className="chart"
+          width={W}
+          height={H}
+          onClick={(e) => {
+            if (!(e.target as Element).closest('.hit')) onFocus(null);
+          }}
+        >
+          {days.map((n) => {
+            const wd = new Date(n * 864e5).getUTCDay();
+            return (
+              <g key={n}>
+                {(wd === 0 || wd === 6) && <rect x={X(n)} y={HEAD} width={DAY} height={H - HEAD} fill="var(--soft)" />}
+                <line x1={X(n)} x2={X(n)} y1={HEAD - 26} y2={H} stroke="var(--line)" />
+              </g>
+            );
+          })}
+          {days.filter((n, i) => i === 0 || isoOf(n).endsWith('-01')).map((n) => (
+            <text key={n} x={X(n) + 8} y={18} className="month">{`${MONTHS[+isoOf(n).slice(5, 7) - 1]} ${isoOf(n).slice(0, 4)}`}</text>
+          ))}
+          {days.map((n) => (
+            <g key={n}>
+              {n === today && <rect x={X(n) + 3} y={HEAD - 22} width={DAY - 6} height={18} rx="6" fill="var(--acc)" />}
+              <text x={X(n) + DAY / 2} y={HEAD - 9} textAnchor="middle" className={n === today ? 'day now' : 'day'}>{+isoOf(n).slice(8, 10)}</text>
+            </g>
+          ))}
+          <line x1="0" x2={W} y1={HEAD - 26} y2={HEAD - 26} stroke="var(--div)" />
+          <line x1="0" x2={W} y1={HEAD} y2={HEAD} stroke="var(--div)" />
+          {groups.map((g) => {
+            const a = Math.min(...g.tasks.map((t) => dayNum(t.start)));
+            const b = Math.max(...g.tasks.map((t) => dayNum(t.end))) + 1;
+            return <rect key={g.track} x={X(a) + 3} y={g.y + GROUP / 2 - 2} width={X(b) - X(a) - 6} height="4" rx="2" fill="var(--bar)" />;
+          })}
+          {rows.map(({ task: t, y: ry }) => {
+            const p = pos.get(t.id)!;
+            const cy = ry + ROW / 2;
+            const fill = t.status === 'done' ? p.e - p.s : t.status === 'running' ? Math.min(p.e - p.s, Math.max(14, X(today + 1) - p.s)) : 0;
+            return (
+              <g key={t.id} className="hit" opacity={inChain(t.id) ? 1 : 0.3} onClick={() => pick(t.id)} onDoubleClick={() => onEdit(t)}>
+                <title>{tip(t)}</title>
+                <rect x="0" y={ry} width={W} height={ROW} fill={t.id === focus ? 'var(--hl)' : 'transparent'} />
+                {t.milestone ? (
+                  <>
+                    <rect x={p.s + 2} y={cy - 6} width="12" height="12" rx="2" transform={`rotate(45 ${p.s + 8} ${cy})`} fill={t.status === 'done' ? 'var(--acc)' : 'var(--ink)'} />
+                    <text x={p.e + 6} y={cy + 4} className="mdate">{dayLabel(t.start)}</text>
+                  </>
+                ) : (
+                  <>
+                    <rect x={p.s} y={cy - 7} width={Math.max(6, p.e - p.s)} height="14" rx="7" fill={t.status === 'running' ? 'var(--acc2)' : 'var(--bar)'} />
+                    {fill > 0 && <rect x={p.s} y={cy - 7} width={fill} height="14" rx="7" fill="var(--acc)" />}
+                  </>
+                )}
+              </g>
+            );
+          })}
+          <line x1={X(today) + DAY / 2} x2={X(today) + DAY / 2} y1={HEAD} y2={H} stroke="var(--acc)" strokeWidth="1.5" />
+          {arrows.map((a) => (
+            <g key={a.d} className="arrow">
+              <path d={a.d} />
+              <circle cx={a.x} cy={a.y} r="2.5" />
+            </g>
+          ))}
+        </svg>
+      </div>
     </div>
   );
 }

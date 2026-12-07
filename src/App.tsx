@@ -94,7 +94,7 @@ export function App() {
         <header className="head">
           {renaming !== null ? (
             <form
-              className="tools"
+              className="rename"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (project && renaming.trim()) store({ ...project, name: renaming.trim() }).then(() => setRenaming(null), fail('Umbenennen ging nicht'));
@@ -138,17 +138,16 @@ export function App() {
                   Abhängigkeiten zeigen
                 </label>
                 <div className="legend">
-                  <span><i style={{ background: 'var(--open)' }} />offen</span>
-                  <span><i style={{ background: 'var(--running)' }} />läuft</span>
-                  <span><i style={{ background: 'var(--done)' }} />erledigt</span>
-                  <span><i style={{ background: 'var(--today)', height: 2, verticalAlign: 3 }} />heute</span>
+                  <span><i style={{ background: 'var(--bar)' }} />offen</span>
+                  <span><i style={{ background: 'linear-gradient(90deg,var(--acc) 50%,var(--acc2) 50%)' }} />läuft</span>
+                  <span><i style={{ background: 'var(--acc)' }} />erledigt</span>
                 </div>
               </div>
               <p className="hint">
                 {ft ? (
                   <>„{ft.title}“ wartet auf <b>{chain.length}</b> {chain.length === 1 ? 'Aufgabe' : 'Aufgaben'}, davon <b>{openInChain}</b> nicht erledigt. Klick auf dieselbe Zeile hebt das wieder auf.</>
                 ) : (
-                  'Klick auf eine Zeile zeigt alles, was vorher fertig sein muss. Der Stift öffnet die Aufgabe.'
+                  'Klick auf eine Zeile zeigt alles, was vorher fertig sein muss. Doppelklick oder der Stift am Zeilenende öffnet die Aufgabe.'
                 )}
               </p>
               <div className="card">
