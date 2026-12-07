@@ -2,3 +2,4 @@ node_modules/
 dist/
 projects/*.tmp
 .DS_Store
+projects/*.json

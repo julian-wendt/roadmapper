@@ -1,8 +1,8 @@
 # Roadmapper
 
 Plans projects as Gantt charts on your own machine. Each project is one JSON
-file in `projects/`, so Git shows every change and Claude can read or fill a
-project directly.
+file in `projects/`, so Claude can read or fill a project directly. Git ignores
+these files: your plans stay on your machine.
 
 ## Start
 
