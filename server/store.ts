@@ -107,11 +107,11 @@ export function createStore(dir: string) {
       }));
       return all.sort((a, b) => a.name.localeCompare(b.name, 'de'));
     },
-    async create(name: unknown) {
+    async create(name: unknown, tasks: unknown[] = []) {
       const base = slugify(typeof name === 'string' ? name : '');
       let id = base;
       for (let n = 2; await exists(id); n++) id = `${base}-${n}`;
-      await put(id, { name, tasks: [] });
+      await put(id, { name, tasks });
       return id;
     },
     async remove(id: string) {
