@@ -8,6 +8,9 @@ these files: your plans stay on your machine.
 
 ## Start
 
+Needs Node.js 22.18 or newer, which runs the TypeScript server code directly.
+The menu bar app needs macOS.
+
 ```sh
 npm install
 npm run dev        # http://127.0.0.1:5180
@@ -92,3 +95,7 @@ name (without `.json`) is the project id: lowercase letters, digits and dashes.
 npm run typecheck
 npm test
 ```
+
+## License
+
+MIT, see [LICENSE.md](LICENSE.md).
