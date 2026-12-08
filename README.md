@@ -1,8 +1,10 @@
-# Roadmapper
+# <img src="public/icon.svg" width="36" height="36" align="top" alt=""> Roadmapper
 
 Plans projects as Gantt charts on your own machine. Each project is one JSON
 file in `projects/`, so Claude can read or fill a project directly. Git ignores
 these files: your plans stay on your machine.
+
+![Roadmapper with a sample project](docs/screenshot.png)
 
 ## Start
 
